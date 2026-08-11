@@ -17,10 +17,6 @@ class VectorDB:
         print("Creating Vector Database")
         print("=" * 60)
 
-        # --------------------------------------------------
-        # Split documents into chunks
-        # --------------------------------------------------
-
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
@@ -58,13 +54,31 @@ class VectorDB:
         )
 
         # --------------------------------------------------
-        # Create embeddings
+        # Ensure metadata exists
+        # --------------------------------------------------
+
+        for chunk in chunks:
+
+            if "source" not in chunk.metadata:
+
+                chunk.metadata["source"] = (
+                    "Unknown PDF"
+                )
+
+            if "page" not in chunk.metadata:
+
+                chunk.metadata["page"] = (
+                    "Unknown"
+                )
+
+        # --------------------------------------------------
+        # Embeddings
         # --------------------------------------------------
 
         embeddings = get_embedding()
 
         # --------------------------------------------------
-        # Create Chroma vector database
+        # Chroma
         # --------------------------------------------------
 
         db = Chroma.from_documents(
@@ -75,5 +89,25 @@ class VectorDB:
         print(
             "Vector Database Created Successfully"
         )
+
+        # --------------------------------------------------
+        # Debug metadata
+        # --------------------------------------------------
+
+        print("=" * 60)
+        print("Sample Chunk Metadata")
+        print("=" * 60)
+
+        for i, chunk in enumerate(
+            chunks[:5],
+            start=1
+        ):
+
+            print(
+                f"Chunk {i}: "
+                f"{chunk.metadata}"
+            )
+
+        print("=" * 60)
 
         return db
