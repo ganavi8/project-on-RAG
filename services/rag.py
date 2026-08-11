@@ -6,6 +6,10 @@ from prompts.prompt import RAG_PROMPT
 from services.llm import LLM
 
 
+# ==========================================================
+# PERSON-AWARE RETRIEVER
+# ==========================================================
+
 class PersonAwareRetriever:
 
     def __init__(self, vector_db, top_k=3):
@@ -13,12 +17,11 @@ class PersonAwareRetriever:
         self.vector_db = vector_db
         self.top_k = top_k
 
-        # Discover all PDF sources dynamically
         self.document_sources = self._discover_sources()
 
-    # ==========================================================
+    # ======================================================
     # DISCOVER DOCUMENT SOURCES
-    # ==========================================================
+    # ======================================================
 
     def _discover_sources(self):
 
@@ -54,9 +57,9 @@ class PersonAwareRetriever:
 
         return sorted(sources)
 
-    # ==========================================================
-    # CONVERT SOURCE NAME TO TOKENS
-    # ==========================================================
+    # ======================================================
+    # SOURCE TOKENS
+    # ======================================================
 
     @staticmethod
     def _source_tokens(source):
@@ -91,9 +94,9 @@ class PersonAwareRetriever:
             if token not in stop_words
         ]
 
-    # ==========================================================
+    # ======================================================
     # QUESTION TOKENS
-    # ==========================================================
+    # ======================================================
 
     @staticmethod
     def _question_tokens(question):
@@ -151,9 +154,9 @@ class PersonAwareRetriever:
             if word not in stop_words
         ]
 
-    # ==========================================================
-    # DETECT SOURCES MENTIONED IN QUESTION
-    # ==========================================================
+    # ======================================================
+    # DETECT SOURCES
+    # ======================================================
 
     def _detect_sources(self, question):
 
@@ -191,13 +194,12 @@ class PersonAwareRetriever:
 
         return [
             source
-            for source, score
-            in matched_sources
+            for source, score in matched_sources
         ]
 
-    # ==========================================================
-    # DETECT COMPARISON QUESTION
-    # ==========================================================
+    # ======================================================
+    # COMPARISON QUESTION
+    # ======================================================
 
     @staticmethod
     def _is_comparison_question(question):
@@ -220,9 +222,9 @@ class PersonAwareRetriever:
             for word in comparison_words
         )
 
-    # ==========================================================
-    # RETRIEVE FROM SPECIFIC SOURCE
-    # ==========================================================
+    # ======================================================
+    # SOURCE RETRIEVAL
+    # ======================================================
 
     def _retrieve_from_source(
         self,
@@ -238,10 +240,6 @@ class PersonAwareRetriever:
             k * 5,
             15
         )
-
-        # ------------------------------------------------------
-        # Try metadata filtering
-        # ------------------------------------------------------
 
         try:
 
@@ -265,10 +263,6 @@ class PersonAwareRetriever:
                 "Filtered retrieval error:",
                 e
             )
-
-        # ------------------------------------------------------
-        # Fallback retrieval
-        # ------------------------------------------------------
 
         try:
 
@@ -307,9 +301,9 @@ class PersonAwareRetriever:
 
             return []
 
-    # ==========================================================
+    # ======================================================
     # REMOVE DUPLICATES
-    # ==========================================================
+    # ======================================================
 
     @staticmethod
     def _remove_duplicates(documents):
@@ -350,9 +344,9 @@ class PersonAwareRetriever:
 
         return unique_documents
 
-    # ==========================================================
+    # ======================================================
     # MAIN RETRIEVAL
-    # ==========================================================
+    # ======================================================
 
     def invoke(self, question):
 
@@ -374,9 +368,9 @@ class PersonAwareRetriever:
             matched_sources
         )
 
-        # ======================================================
-        # CASE 1: COMPARISON QUESTION
-        # ======================================================
+        # ==================================================
+        # COMPARISON
+        # ==================================================
 
         if (
             self._is_comparison_question(question)
@@ -388,12 +382,6 @@ class PersonAwareRetriever:
             )
 
             comparison_documents = []
-
-            # Retrieve from EVERY available PDF.
-            #
-            # This is intentional. A comparison question such
-            # as "Compare Ganavi and Sachin" must not depend
-            # entirely on filename matching.
 
             for source in self.document_sources:
 
@@ -425,26 +413,11 @@ class PersonAwareRetriever:
                 len(comparison_documents)
             )
 
-            for document in comparison_documents:
-
-                print(
-                    "-",
-                    document.metadata.get(
-                        "source",
-                        "Unknown"
-                    ),
-                    "Page",
-                    document.metadata.get(
-                        "page",
-                        "Unknown"
-                    )
-                )
-
             return comparison_documents
 
-        # ======================================================
-        # CASE 2: QUESTION MATCHES A SPECIFIC PDF
-        # ======================================================
+        # ==================================================
+        # SOURCE-SPECIFIC RETRIEVAL
+        # ==================================================
 
         if matched_sources:
 
@@ -474,14 +447,11 @@ class PersonAwareRetriever:
                 )
             )
 
-            # Keep the original top-k behavior for normal
-            # single-document questions.
-
             return all_documents[:self.top_k]
 
-        # ======================================================
-        # CASE 3: NO PERSON / SOURCE MATCH
-        # ======================================================
+        # ==================================================
+        # NORMAL SEMANTIC RETRIEVAL
+        # ==================================================
 
         print(
             "Mode: NORMAL SEMANTIC RETRIEVAL"
@@ -508,9 +478,9 @@ class PersonAwareRetriever:
             return []
 
 
-# ==============================================================
+# ==========================================================
 # RAG SERVICE
-# ==============================================================
+# ==========================================================
 
 class RAGService:
 
@@ -525,10 +495,6 @@ class RAGService:
             top_k
         )
 
-        # ------------------------------------------------------
-        # Create document answering chain
-        # ------------------------------------------------------
-
         document_chain = (
             create_stuff_documents_chain(
                 llm=LLM.load(),
@@ -536,9 +502,9 @@ class RAGService:
             )
         )
 
-        # ------------------------------------------------------
-        # Custom retrieval chain
-        # ------------------------------------------------------
+        # ==================================================
+        # CUSTOM RETRIEVAL CHAIN
+        # ==================================================
 
         class CustomRetrievalChain:
 
@@ -546,9 +512,16 @@ class RAGService:
 
                 question = inputs["input"]
 
-                # ----------------------------------------------
-                # Retrieve relevant documents
-                # ----------------------------------------------
+                conversation_history = (
+                    inputs.get(
+                        "conversation_history",
+                        ""
+                    )
+                )
+
+                # ------------------------------------------
+                # RETRIEVE USING CURRENT QUESTION ONLY
+                # ------------------------------------------
 
                 documents = retriever.invoke(
                     question
@@ -559,20 +532,47 @@ class RAGService:
                     len(documents)
                 )
 
-                # ----------------------------------------------
-                # Generate grounded answer
-                # ----------------------------------------------
+                # ------------------------------------------
+                # BUILD LLM INPUT
+                # ------------------------------------------
+
+                if conversation_history:
+
+                    llm_input = f"""
+Previous conversation:
+
+{conversation_history}
+
+Current question:
+
+{question}
+
+Use the previous conversation only to understand
+references such as "her", "his", "their", "that",
+"the same person", or follow-up questions.
+
+Answer the current question using the retrieved
+document evidence. Do not invent information.
+"""
+
+                else:
+
+                    llm_input = question
+
+                # ------------------------------------------
+                # GENERATE ANSWER
+                # ------------------------------------------
 
                 answer = document_chain.invoke(
                     {
-                        "input": question,
+                        "input": llm_input,
                         "context": documents
                     }
                 )
 
-                # ----------------------------------------------
-                # Return LangChain-compatible response
-                # ----------------------------------------------
+                # ------------------------------------------
+                # RETURN RESULT
+                # ------------------------------------------
 
                 return {
                     "input": question,
