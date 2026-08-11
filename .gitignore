@@ -1,0 +1,11 @@
+@"
+.env
+.venv/
+__pycache__/
+*.pyc
+chroma_db/
+benchmark_dbs/
+vectorstore/
+*.log
+.streamlit/secrets.toml
+"@ | Set-Content ".gitignore"
